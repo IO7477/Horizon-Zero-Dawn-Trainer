@@ -1,0 +1,124 @@
+{
+  "_note": "game_path values were read from the save files. Some are groups holding several items. id stays null until confirmed.",
+  "items": [
+    {
+      "name": "Outfits (base game)",
+      "category": "armor",
+      "game_path": "entities/armor/outfits/outfits",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "Outfits (Frozen Wilds)",
+      "category": "armor",
+      "game_path": "entities/dlc1/outfits/dlc1_outfits",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "Outfit modifications",
+      "category": "modification",
+      "game_path": "entities/armor/outfits/outfitmodificationitems",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "Weapon modifications",
+      "category": "modification",
+      "game_path": "entities/weapons/modifications/weaponmodificationitems",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "Frozen Wilds reward modifications",
+      "category": "modification",
+      "game_path": "entities/dlc1/weapons/modifications/dlc_reward_mods",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "arcgun",
+      "category": "weapon",
+      "game_path": "entities/dlc1/weapons/arcgun",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "arcgun_master",
+      "category": "weapon",
+      "game_path": "entities/dlc1/weapons/arcgun_master",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "flamethrower",
+      "category": "weapon",
+      "game_path": "entities/dlc1/weapons/flamethrower",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "heavybowmaster",
+      "category": "weapon",
+      "game_path": "entities/weapons/bows_and_arrows/heavybowmaster",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "hunterbowmaster",
+      "category": "weapon",
+      "game_path": "entities/weapons/bows_and_arrows/hunterbowmaster",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "hunterbowsuperior",
+      "category": "weapon",
+      "game_path": "entities/weapons/bows_and_arrows/hunterbowsuperior",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "precision_bow",
+      "category": "weapon",
+      "game_path": "entities/weapons/bows_and_arrows/precision_bow",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "precision_bowmaster",
+      "category": "weapon",
+      "game_path": "entities/weapons/bows_and_arrows/precision_bowmaster",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "precision_bowsuperior",
+      "category": "weapon",
+      "game_path": "entities/weapons/bows_and_arrows/precision_bowsuperior",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "grenade_slingmaster",
+      "category": "weapon",
+      "game_path": "entities/weapons/grenade_sling/grenade_slingmaster",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "tripwirelauncher",
+      "category": "weapon",
+      "game_path": "entities/weapons/ropegun/tripwirelauncher",
+      "id": null,
+      "verified": false
+    },
+    {
+      "name": "tripwirelaunchersuperior",
+      "category": "weapon",
+      "game_path": "entities/weapons/ropegun/tripwirelaunchersuperior",
+      "id": null,
+      "verified": false
+    }
+  ]
+}

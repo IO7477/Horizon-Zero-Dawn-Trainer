@@ -1,0 +1,14 @@
+{
+  "process_name": "HorizonZeroDawnRemastered.exe",
+  "game_version": "1.5.89.0",
+  "values": [
+    {
+      "name": "Metal shards",
+      "type": "int32",
+      "module_offset": null,
+      "pointer_offsets": [],
+      "verified": false,
+      "notes": "Type is a guess. Filled in once the Find value tab locates it."
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # needed to attach the files to a release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        shell: bash
+        run: |
+          for project in Trainer Dummy Tests; do
+            dotnet publish "$project" -c Release -o "out/$project"
+          done
+      - name: Test against the dummy program
+        shell: bash
+        run: ./out/Tests/Tests.exe "$(cygpath -w "$PWD/out/Dummy/HzdDummy.exe")"
+      - name: Package
+        shell: pwsh
+        run: Compress-Archive out/Trainer/HZDTrainer.exe out/HZDTrainer.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: HZDTrainer
+          path: out/Trainer/HZDTrainer.exe
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" out/Trainer/HZDTrainer.exe out/HZDTrainer.zip --clobber
