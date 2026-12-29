@@ -30,6 +30,16 @@ static class Dialogs
 
     static Label Label(string text) => new() { Text = text, AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
 
+    public static ComboBox OriginBox()
+    {
+        var box = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
+        box.Items.AddRange(["All", "Base game", "DLC"]);
+        box.SelectedIndex = 0;
+        return box;
+    }
+
+    public static bool OriginMatches(ComboBox box, bool isDlc) => box.SelectedIndex <= 0 || isDlc == (box.SelectedIndex == 2);
+
     public static string? Ask(IWin32Window owner, string title, string question, string value)
     {
         var (form, body, ok) = Create(title, 1);
@@ -66,7 +76,8 @@ static class Dialogs
         var (form, body, ok) = Create("Add item", 2);
         using var _ = form;
         var category = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 300 };
-        category.Items.AddRange(["weapon", "outfit", "modification", "resource"]);
+        category.Items.AddRange(["all", "weapon", "outfit", "modification", "ammo", "potion", "trap", "resource"]);
+        var origin = OriginBox();
         var search = new TextBox { Width = 300 };
         var list = new ListBox { Width = 300, Height = 260, DisplayMember = nameof(Item.Name) };
         var details = new Label { AutoSize = false, Width = 300, Height = 40 };
@@ -74,7 +85,7 @@ static class Dialogs
         void Fill()
         {
             list.Items.Clear();
-            list.Items.AddRange(items.Items.Where(i => i.CanAdd && !string.IsNullOrEmpty(i.Id) && i.Category == (string?)category.SelectedItem
+            list.Items.AddRange(items.Items.Where(i => i.CanAdd && !string.IsNullOrEmpty(i.Id) && (category.SelectedIndex == 0 || i.Category == (string?)category.SelectedItem) && OriginMatches(origin, i.IsDlc)
                 && i.Name.Contains(search.Text.Trim(), StringComparison.CurrentCultureIgnoreCase)).OrderBy(i => i.Name).ToArray<object>());
             if (list.Items.Count > 0) list.SelectedIndex = 0; else Pick();
         }
@@ -82,15 +93,16 @@ static class Dialogs
         {
             var item = list.SelectedItem as Item;
             ok.Enabled = item != null;
-            count.Enabled = item?.Category == "resource";
+            count.Enabled = item?.Stacks == true;
             if (!count.Enabled) count.Value = 1;
             details.Text = item == null ? "" : item.Stats.Count > 0 ? string.Join(", ", item.Stats.Select(s => $"{s.Key} {s.Value}"))
-                : item.Category == "resource" ? "" : $"{item.Sockets} empty modification slot(s)";
+                : item.Stacks ? "" : $"{item.Sockets} empty modification slot(s)";
         }
         category.SelectedIndexChanged += (_, _) => Fill();
+        origin.SelectedIndexChanged += (_, _) => Fill();
         search.TextChanged += (_, _) => Fill();
         list.SelectedIndexChanged += (_, _) => Pick();
-        foreach (var (label, control) in new (string, Control)[] { ("Category:", category), ("Find:", search), ("Item:", list), ("", details), ("Amount:", count) })
+        foreach (var (label, control) in new (string, Control)[] { ("Show:", origin), ("Category:", category), ("Find:", search), ("Item:", list), ("", details), ("Amount:", count) })
         {
             body.Controls.Add(Label(label));
             body.Controls.Add(control);

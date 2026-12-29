@@ -35,3 +35,6 @@ type tables is the **object stream**.
 **Inventory**: `InventoryRestoreState` → `InventoryItemList` → `Items`. Each item is an `ItemRestoreState`,
 `WeaponRestoreState`, `ModificationItemRestoreState` or `ToolRestoreState` with the item's game path and ID, amount,
 equipment slot and modifications.
+
+Deleting an item removes its record from `Items` and lowers the count. Its object number stays in the class table, since
+every save seen so far numbers its objects without gaps. Whether the game accepts this is not confirmed yet.

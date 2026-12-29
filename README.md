@@ -3,14 +3,15 @@
 An offline, single-player trainer for Horizon Zero Dawn Remastered on Windows. It is a standalone
 app: no Cheat Engine, .NET or Python needed.
 
-**Editing saves and the running game is new in 0.3 and may go wrong.** The trainer backs up your saves before each
+**Editing saves and the running game is new and may go wrong.** The trainer backs up your saves before each
 save edit. Try it on a save you can spare first.
 
 ## What it does
 
 - Shows whether the game is running and attached.
-- **Save editor**: changes item amounts, changes stats on modifications you own, and adds weapons, outfits,
-  modifications (including the Frozen Wilds ones) and resources.
+- **Save editor**: changes item amounts, changes stats on modifications you own, deletes items, and adds weapons, outfits,
+  modifications, ammo, potions, traps and resources. The lists can show everything, only the base game, or only the
+  Frozen Wilds DLC.
 - **Find value**: finds a number you can see in the game, such as metal shards, narrows it down as it changes, and can
   replace it.
 - Copies your save files to a dated `backups` folder, and restores them.
@@ -26,7 +27,8 @@ It has no online or multiplayer features and does not bypass any anti-cheat.
 
 1. Save in the game, then close the game. The trainer refuses to write while it is running.
 2. Open the **Save editor** tab and choose the save. The newest is first.
-3. Select an item and press **Change amount** or **Edit stats**, or press **Add item**. Nothing is written yet.
+3. Select an item and press **Change amount** or **Edit stats** or **Delete**, or press **Add item**. Hold Ctrl or
+   Shift to select several items to delete. Nothing is written yet.
 4. Press **Write to save**. It lists every change and asks first. Then it copies all saves to `backups`, replaces the
    chosen save, and reads it back.
 5. Start the game and load that save. If anything is wrong, close the game and press **Restore a backup**.
@@ -38,7 +40,11 @@ If Steam reports a cloud conflict, keep the local files.
 - Stats go up to 101, the highest value found in the game's own items.
 - The game may lower amounts above its own carry limits. Going over the inventory capacity is untested.
 - An item can only be added if the save already holds one of the same kind, for example any modification.
-- `config/items.json` holds the item list. Edit it, then press **Reload config**. Names, IDs and slot counts come from
+- Equipped items cannot be deleted. Unequip or swap them in the game first. A few other items are refused because
+  another part of the save may refer to them.
+- Whether the game accepts a save with deleted items is not confirmed yet.
+- Story items, collectibles, spears and reward boxes cannot be added.
+- `config/items.json` holds the item list, with `origin` set to `base` or `dlc`. Edit it, then press **Reload config**. Names, IDs and slot counts come from
   the game files. The default stats of some Frozen Wilds modifications are estimates.
 
 The save layout is described in [docs/save-format.md](docs/save-format.md).

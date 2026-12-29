@@ -31,7 +31,7 @@ class FakeSave
             ("ItemRestoreState", Item()), ("WeaponRestoreState", [.. Item(), ("float", "HeavyAmmoAmount")]),
             ("ModificationItemRestoreState", [.. Item(), ("Array_StatModification", "Modifications")]),
             ("SocketedModification", [("StreamingRef_ItemResource", "ItemResource"), ("Array_StatModification", "Modifications")]),
-            ("StatModification", [("int", "Rating"), ("Ref_StatType", "Type")]),
+            ("StatModification", [("int", "Rating"), ("Ref_StatType", "Type")]), ("ToolRestoreState", Item()),
         ];
         static (string, string)[] Item() => [("GGUUID", "ObjectUUID"), ("GGUUID", "ItemUUID"), ("bool", "IsSceneObject"), ("bool", "IsCurrent"), ("int", "EquipIndex"),
             ("Array_Ref_EquipSlot", "EquipSlots"), ("Ref_EquipSlot", "CurrentEquipSlot"), ("StreamingRef_ItemResource", "ItemResource"), ("float", "Amount"),
@@ -44,8 +44,8 @@ class FakeSave
             .. Record(11, 4, "entities/armor/outfits/outfitmodificationitems", Guid.NewGuid(), 1), 1, 6, 45, 2, 255, 255,
             5, 1, 1, 0, 255, 255, .. Enumerable.Repeat((byte)0xAB, 300)];
 
-        List<byte> types = [6];
-        foreach (var (name, id) in new[] { ("InventoryRestoreState", 101), ("ItemRestoreState", 7), ("WeaponRestoreState", 9), ("ModificationItemRestoreState", 11) }) types.AddRange([.. f.T(name), 1, (byte)id]);
+        List<byte> types = [7];
+        foreach (var (name, id) in new[] { ("InventoryRestoreState", 101), ("ItemRestoreState", 7), ("WeaponRestoreState", 9), ("ModificationItemRestoreState", 11), ("ToolRestoreState", 15) }) types.AddRange([.. f.T(name), 1, (byte)id]);
         types.AddRange([.. f.T("ItemListRestoreState"), 2, 3, 5, .. f.T("Other"), 1, 13, 1, 2, .. Ranged.ToByteArray(), (byte)layouts.Length]);
         foreach (var l in layouts)
         {

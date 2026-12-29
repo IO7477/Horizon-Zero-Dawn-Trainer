@@ -25,6 +25,8 @@ public class Item
 {
     [JsonPropertyName("name")] public string Name { get; set; } = "";
     [JsonPropertyName("category")] public string Category { get; set; } = "";
+    /// <summary>"dlc" for The Frozen Wilds, otherwise "base".</summary>
+    [JsonPropertyName("origin")] public string? Origin { get; set; }
     [JsonPropertyName("game_path")] public string? GamePath { get; set; }
     [JsonPropertyName("id")] public string? Id { get; set; }
     /// <summary>Empty modification slots a new weapon or outfit starts with.</summary>
@@ -32,12 +34,17 @@ public class Item
     /// <summary>Default stats for a modification: stat name and rating.</summary>
     [JsonPropertyName("stats")] public Dictionary<string, int> Stats { get; set; } = [];
 
-    [JsonIgnore] public bool CanAdd => Category is "weapon" or "outfit" or "modification" or "resource";
+    [JsonIgnore] public bool CanAdd => Category is "weapon" or "outfit" or "modification" || Stacks;
+    /// <summary>Kept as one entry with an amount.</summary>
+    [JsonIgnore] public bool Stacks => Category is "resource" or "ammo" or "potion" or "trap";
+    [JsonIgnore] public bool IsDlc => Origin == "dlc" || Origin == null && IsDlcPath(GamePath);
+
+    public static bool IsDlcPath(string? path) => path?.Contains("/dlc1/") == true;
 }
 
 public class ItemFile
 {
-    public const int CurrentVersion = 2;
+    public const int CurrentVersion = 3;
     [JsonPropertyName("version")] public int Version { get; set; }
     [JsonPropertyName("stats")] public Dictionary<string, Guid> Stats { get; set; } = [];
     [JsonPropertyName("items")] public List<Item> Items { get; set; } = [];
@@ -68,7 +75,7 @@ public static class Config
         var file = Load<ItemFile>(folder, "items.json");
         if (file.Version < ItemFile.CurrentVersion)
         {
-            // Lists from 0.2 and earlier had no IDs. Keep the old file and start from the new list.
+            // The list grew since that version. Keep the old file and start from the new list.
             var path = Path.Combine(folder, "items.json");
             try { File.Move(path, Path.Combine(folder, $"items.old-{DateTime.Now:yyyyMMdd-HHmmss}.json")); }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new TrainerException($"items.json: {e.Message}"); }

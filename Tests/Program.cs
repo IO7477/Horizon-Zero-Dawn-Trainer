@@ -6,7 +6,7 @@ var a = Config.LoadAddresses(tmp); var items = Config.LoadItems(tmp);
 Ok("defaults created", File.Exists(Path.Combine(tmp, "items.json")) && a.Values.All(v => v.ModuleOffset == null) && items.Items.Count > 200 && items.Items.Select(i => i.Id).Distinct().Count() == items.Items.Count);
 File.WriteAllText(Path.Combine(tmp, "items.json"), "{\"items\":[{\"name\":\"mine\"}]}"); Ok("old item list kept aside", Config.LoadItems(tmp).Items.Count == items.Items.Count && Directory.GetFiles(tmp, "items.old-*").Length == 1);
 Ok("hex", Config.Hex("0x1F") == 31 && Throws(() => Config.Hex("zz")));
-File.WriteAllText(Path.Combine(tmp, "items.json"), "{\"version\":2,\"items\":[{\"name\":\"a\",\"id\":\"nope\"}]}"); Ok("bad id refused", Throws(() => Config.LoadItems(tmp)));
+File.WriteAllText(Path.Combine(tmp, "items.json"), "{\"version\":3,\"items\":[{\"name\":\"a\",\"id\":\"nope\"}]}"); Ok("bad id refused", Throws(() => Config.LoadItems(tmp)));
 Ok("parse", Scanner.Parse("-5", "int32") == -5 && Throws(() => Scanner.Parse("1,000", "int32")) && Scanner.Format(Scanner.Parse("12.5", "float"), "float") == "12.5");
 var src = Path.Combine(tmp, "s"); Directory.CreateDirectory(Path.Combine(src, "1")); File.WriteAllText(Path.Combine(src, "1", "x.dat"), "abc");
 var (to, n) = Backup.Run(src, Path.Combine(tmp, "b")); Ok("backup", n == 1 && File.ReadAllText(Path.Combine(to, "1", "x.dat")) == "abc" && Throws(() => Backup.Run(Path.Combine(tmp, "none"), tmp)));

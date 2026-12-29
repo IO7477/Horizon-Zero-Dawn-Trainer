@@ -23,8 +23,16 @@ static class SaveTests
             good &= again.Items.Count == count + added.Count && again.Items[..count].Zip(new SaveFile(bytes).Items).All(p => p.First.ObjectId == p.Second.ObjectId && p.First.Id == p.Second.Id);
             good &= again.Items.Single(i => i.ObjectId == shards.ObjectId).Amount == 54321;
             good &= added.All(a => again.Items.Single(i => i.ObjectId == a.Id) is var n && n.Id == Guid.Parse(a.Item.Id!) && n.Path == a.Item.GamePath && n.Sockets.Count == a.Item.Sockets
-                && n.Stats.Select(x => (x.Type!.Value, x.Rating)).SequenceEqual(Stats(a.Item)) && n.Amount == (a.Item.Category == "resource" ? 3 : 1));
-            ok($"{name}: {count} items, {added.Count} added, {skipped} refused", good && skipped == 0);
+                && n.Stats.Select(x => (x.Type!.Value, x.Rating)).SequenceEqual(Stats(a.Item)) && n.Amount == (a.Item.Stacks ? 3 : 1));
+            var kept = 0;
+            foreach (var i in again.Items.ToList()) try { again.Remove(i.ObjectId); } catch (TrainerException) { kept++; }
+            var left = new SaveFile(again.ToBytes());
+            good &= left.Items.Count == kept && left.Items.Count(i => !i.Equipped && added.Any(a => a.Id == i.ObjectId)) <= 3; // a few numbers match unrelated bytes by chance and are refused
+            var refused = string.Join(", ", left.Items.Where(i => !i.Equipped).Select(i => list.Items.FirstOrDefault(l => l.Id == i.Id.ToString())?.Name ?? i.Path));
+            var undone = new SaveFile(bytes);
+            undone.Remove(undone.Add(list.Items.First(i => i.Category == "weapon"), 1, []));
+            good &= undone.Items.Select(i => (i.ObjectId, i.Id, i.Amount)).SequenceEqual(new SaveFile(bytes).Items.Select(i => (i.ObjectId, i.Id, i.Amount)));
+            ok($"{name}: {count} items, {added.Count} added, {skipped} refused, {left.Items.Count(i => i.Equipped)} equipped, others kept: {refused}", good && skipped == 0);
         }
 
         var fake = saves[0].Bytes;
@@ -32,6 +40,9 @@ static class SaveTests
         var mod = m.Items.Single(i => i.Stats.Count == 1);
         m.SetStat(mod.ObjectId, -1, 0, list.Stats["Stealth"], 101);
         ok("stat changed", new SaveFile(m.ToBytes()).Items.Single(i => i.ObjectId == mod.ObjectId).Stats[0] is { Rating: 101 } x && x.Type == list.Stats["Stealth"]);
+        var other = new SaveFile(FakeSave.Build(5));
+        other.Remove(other.Items.Single(i => i.Id == FakeSave.Shards).ObjectId);
+        ok("item deleted", new SaveFile(other.ToBytes()).Items.Count == 2 && throws(() => other.SetAmount(7, 1)));
         ok("limits", throws(() => m.SetStat(mod.ObjectId, -1, 0, list.Stats["Stealth"], 102)) && throws(() => m.SetAmount(mod.ObjectId, 0)) && throws(() => m.SetAmount(mod.ObjectId, float.NaN)));
         var broken = fake.ToArray(); broken[0x400] ^= 1;
         ok("damaged or foreign files refused", throws(() => new SaveFile(broken)) && throws(() => new SaveFile(new byte[10])) && throws(() => new SaveFile(new byte[1048980])));

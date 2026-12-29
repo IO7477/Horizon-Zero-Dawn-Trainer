@@ -14,7 +14,8 @@ public class SaveItem
     public string Type = "", Path = "";
     public Guid? Id;
     public float Amount;
-    public int AmountAt;
+    public int AmountAt, Start, End;
+    public bool Equipped, HoldsObjects;
     public List<SaveStat> Stats = [];
     public List<(Guid? Id, List<SaveStat> Stats)> Sockets = [];
 }
@@ -43,7 +44,7 @@ public class SaveFile
     readonly List<Layout> layouts = [];
     readonly List<(int, int)> prefetch = [];
 
-    int countAt, itemsEnd;
+    int countAt, itemsEnd, inventoryAt, inventoryEnd;
 
     public List<SaveItem> Items { get; private set; } = [];
 
@@ -131,11 +132,11 @@ public class SaveFile
 
     // ---- walking the inventory, using the class layouts stored in the save itself ----
 
-    class Node { public string Type = ""; public int ObjectId; public Dictionary<string, (object? Value, int At, int End)> Fields = []; }
+    class Node { public string Type = ""; public int ObjectId, Start, End; public bool HoldsObjects; public Dictionary<string, (object? Value, int At, int End)> Fields = []; }
     record GameRef(Guid Id);
 
     Dictionary<int, string> objectTypes = [];
-    readonly HashSet<int> seen = [];
+    readonly HashSet<int> seen = [], repeated = [];
 
     object? Value(ref Reader r, string type)
     {
@@ -151,12 +152,17 @@ public class SaveFile
             return list;
         }
         if (!type.StartsWith("Ref_")) return Struct(ref r, type, 0);
+        var start = r.At;
         var o = r.Var();
         if (o == 0) return null;
         if ((o & 1) == 0) return new GameRef(gameObjects.First(g => g.Id == o).Guid);
         var load = r.Byte();
-        if (!seen.Add(o)) return null; // already read where it first appeared
-        return load == 1 ? Struct(ref r, objectTypes[o], o) : throw new InvalidOperationException();
+        if (!seen.Add(o)) { repeated.Add(o); return null; } // already read where it first appeared
+        if (load != 1) throw new InvalidOperationException();
+        var before = seen.Count;
+        var node = Struct(ref r, objectTypes[o], o);
+        (node.Start, node.End, node.HoldsObjects) = (start, r.At, seen.Count != before);
+        return node;
     }
 
     Node Struct(ref Reader r, string type, int objectId)
@@ -177,6 +183,7 @@ public class SaveFile
     void FindItems()
     {
         seen.Clear();
+        repeated.Clear();
         objectTypes = classes.SelectMany(c => c.Ids.Select(i => (i, Name: Text(c.Name)))).ToDictionary(x => x.i, x => x.Name);
         const string root = "InventoryRestoreState";
         var id = objectTypes.Single(o => o.Value == root).Key;
@@ -185,6 +192,7 @@ public class SaveFile
         if (at < 0 || stream.AsSpan(at + 1).IndexOf(start) >= 0) throw new InvalidOperationException();
         var r = new Reader(stream, at);
         var inventory = (Node)Value(ref r, "Ref_" + root)!;
+        (inventoryAt, inventoryEnd) = (at, r.At);
         var list = (Node)inventory.Fields["InventoryItemList"].Value!;
         (var items, countAt, itemsEnd) = list.Fields["Items"];
         Items = ((List<object?>)items!).OfType<Node>().Select(ToItem).ToList();
@@ -194,7 +202,8 @@ public class SaveFile
     {
         var (path, id) = ((string, Guid?))n.Fields["ItemResource"].Value!;
         var (amount, at, _) = n.Fields["Amount"];
-        var item = new SaveItem { ObjectId = n.ObjectId, Type = n.Type, Path = path, Id = id, Amount = (float)amount!, AmountAt = at };
+        var item = new SaveItem { ObjectId = n.ObjectId, Type = n.Type, Path = path, Id = id, Amount = (float)amount!, AmountAt = at,
+            Start = n.Start, End = n.End, HoldsObjects = n.HoldsObjects, Equipped = (int)n.Fields["EquipIndex"].Value! != -1 };
         if (n.Fields.TryGetValue("Modifications", out var m)) item.Stats = Stats(m.Value);
         foreach (var s in ((List<object?>)n.Fields["SocketedModifications"].Value!).Cast<Node>())
             item.Sockets.Add(((((string, Guid?))s.Fields["ItemResource"].Value!).Item2, Stats(s.Fields["Modifications"].Value)));
@@ -225,15 +234,35 @@ public class SaveFile
         FindItems();
     }
 
-    static readonly Guid OutfitSlot = new("6edd5a50-196c-6d46-903b-9d0cd1ca983a"), WeaponSlot = new("df747775-5d57-304b-a916-2f90c9fb688f");
+    /// <summary>
+    /// Takes an item out of the inventory. Its number stays in the class list, because the game numbers objects
+    /// without gaps in every save seen so far. How the game treats an entry nothing refers to is not confirmed.
+    /// </summary>
+    public void Remove(int objectId)
+    {
+        var item = Item(objectId);
+        if (item.Equipped) throw new TrainerException("This item is equipped. Unequip or swap it in the game, save, and try again.");
+        // Outside the inventory, look for the bytes of a reference: the item's number followed by 0.
+        byte[] reference = [.. Var(objectId), 0];
+        var used = repeated.Contains(objectId) || stream.AsSpan(0, inventoryAt).IndexOf(reference) >= 0 || stream.AsSpan(inventoryEnd).IndexOf(reference) >= 0;
+        if (used || item.HoldsObjects) throw new TrainerException("Another part of the save may refer to this item, so it cannot be deleted safely.");
+        var before = Items.Count;
+        Splice(item.Start, item.End - item.Start, []);
+        Splice(countAt, VarSize(countAt), Var(before - 1));
+        FindItems();
+        if (Items.Count != before - 1 || Items.Any(i => i.ObjectId == objectId)) throw new TrainerException("The item could not be deleted from this save.");
+    }
+
+    static readonly Guid OutfitSlot = new("6edd5a50-196c-6d46-903b-9d0cd1ca983a"), WeaponSlot = new("df747775-5d57-304b-a916-2f90c9fb688f"),
+        ToolSlot = new("626ca115-8b6b-3b4d-9358-06834d3a0943");
 
     public int Add(Item item, float amount, IReadOnlyList<(Guid Type, int Rating)> stats)
     {
         if (string.IsNullOrEmpty(item.Id) || string.IsNullOrEmpty(item.GamePath)) throw new TrainerException($"{item.Name} has no ID or game path in items.json.");
         if (!item.CanAdd) throw new TrainerException($"{item.Name} cannot be added. Only its amount can be changed.");
         if (!(amount >= 1 && amount <= 999_999)) throw new TrainerException("The amount must be between 1 and 999,999.");
-        if (item.Category != "resource") amount = 1;
-        var type = item.Category switch { "weapon" => "WeaponRestoreState", "modification" => "ModificationItemRestoreState", _ => "ItemRestoreState" };
+        if (!item.Stacks) amount = 1;
+        var type = item.Category switch { "weapon" => "WeaponRestoreState", "modification" => "ModificationItemRestoreState", "potion" or "trap" => "ToolRestoreState", _ => "ItemRestoreState" };
         if (item.Category == "modification")
         {
             if (stats.Count is 0 or > MaxStats) throw new TrainerException($"A modification needs 1 to {MaxStats} stats.");
@@ -249,9 +278,9 @@ public class SaveFile
             ["EquipIndex"] = o => o.Write(Var(-1)),
             ["EquipSlots"] = o =>
             {
-                if (item.Category is not ("weapon" or "outfit")) { o.WriteByte(0); return; }
-                o.WriteByte(1);
-                o.Write(Var(GameObject(item.Category == "weapon" ? WeaponSlot : OutfitSlot)));
+                Guid? slot = item.Category switch { "weapon" => WeaponSlot, "outfit" => OutfitSlot, "potion" or "trap" => ToolSlot, _ => null };
+                o.WriteByte(slot == null ? (byte)0 : (byte)1);
+                if (slot != null) o.Write(Var(GameObject(slot.Value)));
             },
             ["ItemResource"] = o => { Put(o, AddText(item.GamePath)); Put16(o, AddGuid(Guid.Parse(item.Id))); o.WriteByte(InInventory); },
             ["Amount"] = o => o.Write(BitConverter.GetBytes(amount)),

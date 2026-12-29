@@ -3,11 +3,12 @@ namespace HzdTrainer;
 /// <summary>The Save editor tab. Changes are collected in memory until "Write to save" is confirmed.</summary>
 public partial class MainForm
 {
-    readonly ComboBox slots = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 330 };
+    readonly ComboBox slots = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 240 };
     readonly TextBox filter = new() { Width = 140 };
     readonly ListView owned = Table("Name", "Category", "Amount", "Stats and slots");
     readonly Button amount = Button("Change amount..."), stats = Button("Edit stats..."), add = Button("Add item..."),
-        discard = Button("Discard changes"), write = Button("Write to save...");
+        remove = Button("Delete"), discard = Button("Discard changes"), write = Button("Write to save...");
+    readonly ComboBox origin = Dialogs.OriginBox();
     readonly List<string> pending = [];
 
     ItemFile itemList = new();
@@ -29,6 +30,8 @@ public partial class MainForm
         amount.Click += (_, _) => Try(ChangeAmount);
         stats.Click += (_, _) => Try(EditStats);
         add.Click += (_, _) => Try(AddItem);
+        remove.Click += (_, _) => Try(RemoveItems);
+        origin.SelectedIndexChanged += (_, _) => ShowSave();
         discard.Click += (_, _) => Try(LoadSlot);
         write.Click += (_, _) => Try(WriteSave);
         filter.TextChanged += (_, _) => ShowSave();
@@ -43,8 +46,8 @@ public partial class MainForm
 
         var page = new TabPage("Save editor");
         page.Controls.Add(owned);
-        page.Controls.Add(Row(amount, stats, add, discard, write));
-        page.Controls.Add(Row(Caption("Save:"), slots, refresh, restore, Caption("Find:"), filter));
+        page.Controls.Add(Row(add, remove, amount, stats, Caption("Show:"), origin, Caption("Find:"), filter));
+        page.Controls.Add(Row(Caption("Save:"), slots, refresh, restore, discard, write));
         page.Enter += (_, _) => { if (slots.Items.Count == 0) Try(LoadSlots); };
         UpdateSaveButtons();
         return page;
@@ -98,7 +101,7 @@ public partial class MainForm
     {
         owned.BeginUpdate();
         owned.Items.Clear();
-        foreach (var i in (save?.Items ?? []).Where(i => NameOf(i).Contains(filter.Text.Trim(), StringComparison.CurrentCultureIgnoreCase))
+        foreach (var i in (save?.Items ?? []).Where(i => Dialogs.OriginMatches(origin, Known(i.Id)?.IsDlc ?? Item.IsDlcPath(i.Path)) && NameOf(i).Contains(filter.Text.Trim(), StringComparison.CurrentCultureIgnoreCase))
             .OrderBy(i => CategoryOf(i) == "other").ThenBy(CategoryOf).ThenBy(NameOf))
         {
             var row = new ListViewItem([NameOf(i), CategoryOf(i), i.Amount.ToString("0.##"), Details(i)]) { Tag = i.ObjectId };
@@ -112,7 +115,7 @@ public partial class MainForm
     SaveItem? Selected => owned.SelectedItems.Count == 1 ? save?.Items.FirstOrDefault(i => i.ObjectId == (int)owned.SelectedItems[0].Tag!) : null;
 
     // Weapons, outfits and modifications are always stored one per entry.
-    bool HasAmount(SaveItem i) => i.Type is "ItemRestoreState" or "ToolRestoreState" && CategoryOf(i) is "resource" or "other" && i.Sockets.Count == 0;
+    bool HasAmount(SaveItem i) => i.Type is "ItemRestoreState" or "ToolRestoreState" && (Known(i.Id)?.Stacks ?? true) && CategoryOf(i) is not ("weapon" or "outfit" or "modification") && i.Sockets.Count == 0;
 
     void UpdateSaveButtons()
     {
@@ -120,6 +123,7 @@ public partial class MainForm
         amount.Enabled = item != null && HasAmount(item);
         stats.Enabled = item != null && (item.Stats.Count > 0 || item.Sockets.Any(s => s.Stats.Count > 0));
         add.Enabled = save != null;
+        remove.Enabled = save != null && owned.SelectedItems.Count > 0;
         discard.Enabled = write.Enabled = pending.Count > 0;
         write.Text = pending.Count > 0 ? $"Write to save ({pending.Count})..." : "Write to save...";
     }
@@ -139,6 +143,25 @@ public partial class MainForm
         var n = Scanner.Parse(text, "int32");
         save!.SetAmount(i.ObjectId, n);
         Changed($"{NameOf(i)}: {i.Amount:0.##} to {n}", i.ObjectId);
+    }
+
+    void RemoveItems()
+    {
+        var chosen = owned.SelectedItems.Cast<ListViewItem>().Select(r => save!.Items.First(i => i.ObjectId == (int)r.Tag!)).ToList();
+        var special = chosen.Where(i => CategoryOf(i) == "other").Select(NameOf).ToList();
+        if (special.Count > 0 && !Dialogs.Confirm(this, $"These may be story or collectible items:\n\n{string.Join("\n", special.Take(15))}\n\nDeleting them could block a quest. Continue?")) return;
+        var kept = new List<string>();
+        var done = 0;
+        foreach (var i in chosen)
+            try
+            {
+                save!.Remove(i.ObjectId);
+                pending.Add($"Delete {NameOf(i)}" + (i.Amount > 1 ? $" x{i.Amount:0.##}" : ""));
+                done++;
+            }
+            catch (TrainerException e) { kept.Add($"{NameOf(i)}: {e.Message}"); }
+        ShowSave();
+        message.Text = kept.Count > 0 ? $"{done} deleted. Not deleted: {string.Join(" ", kept.Take(3))}" : $"{done} item(s) deleted. Not written to the save yet.";
     }
 
     void EditStats()
@@ -164,7 +187,7 @@ public partial class MainForm
     {
         if (Dialogs.PickItem(this, itemList) is not var (item, count)) return;
         var id = Guid.Parse(item.Id!);
-        if (item.Category == "resource" && save!.Items.FirstOrDefault(i => i.Id == id && i.Type == "ItemRestoreState") is { } have)
+        if (item.Stacks && save!.Items.FirstOrDefault(i => i.Id == id && HasAmount(i)) is { } have)
         {
             save.SetAmount(have.ObjectId, have.Amount + count);
             Changed($"{item.Name}: {have.Amount:0.##} to {have.Amount + count:0.##}", have.ObjectId);
@@ -172,7 +195,8 @@ public partial class MainForm
         }
         var added = save!.Add(item, count, item.Stats.Select(s => (itemList.Stats[s.Key], s.Value)).ToList());
         filter.Clear();
-        Changed(item.Category == "resource" ? $"Add {item.Name} x{count}" : $"Add {item.Name}", added);
+        origin.SelectedIndex = 0;
+        Changed(item.Stacks ? $"Add {item.Name} x{count}" : $"Add {item.Name}", added);
     }
 
     void WriteSave()
