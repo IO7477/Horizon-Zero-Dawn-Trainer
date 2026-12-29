@@ -1,6 +1,6 @@
 namespace HzdTrainer;
 
-public class MainForm : Form
+public partial class MainForm : Form
 {
     const int MaxShown = 200;
     static readonly string Root = AppContext.BaseDirectory;
@@ -9,13 +9,13 @@ public class MainForm : Form
     readonly Label message = new() { Dock = DockStyle.Fill, AutoSize = true, Padding = new Padding(0, 6, 0, 6) };
     readonly TextBox input = new() { Width = 140 };
     readonly ComboBox type = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 130 };
-    readonly Button first = Button("First scan"), next = Button("Next scan"), stop = Button("Cancel"), reset = Button("Start over");
+    readonly Button first = Button("First scan"), next = Button("Next scan"), stop = Button("Cancel"), reset = Button("Start over"), change = Button("Change value..."), undo = Button("Undo change");
     readonly ListView matches = Table("Address", "Current value", "Location");
     readonly ListView values = Table("Name", "Value", "Address", "Verified");
-    readonly ListView items = Table("Name", "Category", "ID", "Verified");
     readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
 
     AddressConfig? config;
+    (ulong Address, int Old, int New, string Type)? lastChange;
     Game? game;
     Scanner? scanner;
     CancellationTokenSource? scan;
@@ -24,10 +24,10 @@ public class MainForm : Form
 
     public MainForm()
     {
-        Text = "HZD Remastered Trainer 0.2 (read-only)";
+        Text = "HZD Remastered Trainer 0.3";
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(820, 560);
-        MinimumSize = new Size(700, 420);
+        ClientSize = new Size(900, 600);
+        MinimumSize = new Size(760, 460);
         type.Items.AddRange(["Whole number", "Decimal"]);
         type.SelectedIndex = 0;
 
@@ -42,17 +42,19 @@ public class MainForm : Form
         stop.Click += (_, _) => scan?.Cancel();
         reset.Click += (_, _) => { scanner = null; ShowMatches(); message.Text = "Enter the number you see in the game, then press First scan."; };
 
+        change.Click += (_, _) => Try(ChangeValue);
+        undo.Click += (_, _) => Try(UndoChange);
+        matches.SelectedIndexChanged += (_, _) => UpdateButtons();
+
         var tabs = new TabControl { Dock = DockStyle.Fill };
         var find = new TabPage("Find value");
         find.Controls.Add(matches);
         var amount = new Label { Text = "Number shown in the game:", AutoSize = true, Margin = new Padding(3, 8, 3, 3) };
-        find.Controls.Add(Row(amount, input, type, first, next, stop, reset));
+        find.Controls.Add(Row(amount, input, type, first, next, stop, reset, change, undo));
         var saved = new TabPage("Saved values");
         saved.Controls.Add(values);
         saved.Controls.Add(Row(read));
-        var list = new TabPage("Items");
-        list.Controls.Add(items);
-        tabs.TabPages.AddRange([find, saved, list]);
+        tabs.TabPages.AddRange([find, saved, BuildSaveTab()]);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(10), ColumnCount = 1, RowCount = 4 };
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -69,7 +71,12 @@ public class MainForm : Form
         LoadConfig();
         Poll();
         timer.Start();
-        FormClosing += (_, _) => { timer.Stop(); scan?.Cancel(); };
+        FormClosing += (_, e) =>
+        {
+            if (!DiscardAllowed()) { e.Cancel = true; return; }
+            timer.Stop();
+            scan?.Cancel();
+        };
     }
 
     static Button Button(string text) => new() { Text = text, AutoSize = true };
@@ -103,10 +110,9 @@ public class MainForm : Form
             var loaded = Config.LoadAddresses(Path.Combine(Root, "config"));
             var list = Config.LoadItems(Path.Combine(Root, "config"));
             config = loaded;
+            itemList = list;
             ShowValues([]);
-            items.Items.Clear();
-            foreach (var i in list)
-                items.Items.Add(new ListViewItem([i.Name, i.Category, string.IsNullOrEmpty(i.Id) ? "not found yet" : i.Id, i.Verified ? "yes" : "no"]));
+            ShowSave();
             message.Text = "Enter the number you see in the game, then press First scan.";
         });
         if (config == null) status.Text = "Config error";
@@ -118,6 +124,7 @@ public class MainForm : Form
         game?.Dispose();
         game = null;
         scanner = null;
+        lastChange = null;
         ShowMatches();
     }
 
@@ -130,7 +137,7 @@ public class MainForm : Form
             catch (TrainerException e) { status.Text = $"Not attached: {e.Message}"; }
         if (game != null)
         {
-            status.Text = $"Attached (read-only), game version {game.Version}"
+            status.Text = $"Attached, game version {game.Version}"
                 + (game.Version == config.GameVersion ? "" : $". The config is for {config.GameVersion}");
             RefreshMatches();
         }
@@ -143,6 +150,8 @@ public class MainForm : Form
         first.Enabled = idle && game != null && scanner == null;
         next.Enabled = idle && game != null && scanner is { Results.Count: > 0 };
         reset.Enabled = idle && scanner != null;
+        change.Enabled = idle && game != null && matches.SelectedItems.Count == 1;
+        undo.Enabled = idle && game != null && lastChange != null;
         type.Enabled = idle && scanner == null;
         stop.Enabled = !idle;
     }
@@ -201,6 +210,37 @@ public class MainForm : Form
             var text = game.TryRead((ulong)row.Tag!, raw) ? Scanner.Format(BitConverter.ToInt32(raw), Type) : "unreadable";
             if (row.SubItems[1].Text != text) row.SubItems[1].Text = text;
         }
+    }
+
+    void ChangeValue()
+    {
+        if (game == null || matches.SelectedItems.Count != 1) return;
+        var address = (ulong)matches.SelectedItems[0].Tag!;
+        var raw = new byte[4];
+        if (!game.TryRead(address, raw)) throw new TrainerException("That address can no longer be read. Scan again.");
+        var old = BitConverter.ToInt32(raw);
+        var now = Scanner.Format(old, Type);
+        var text = Dialogs.Ask(this, "Change value", $"New value for 0x{address:X} (now {now}):", now);
+        if (text == null) return;
+        var value = Scanner.Parse(text, Type);
+        var steps = $"This writes to the running game:\n\n1. Check that 0x{address:X} still holds {now}.\n2. Replace it with {Scanner.Format(value, Type)}.\n3. Read it back to confirm.\n\n"
+            + "A wrong address can crash the game, so save in the game first. Continue?";
+        if (!Dialogs.Confirm(this, steps)) return;
+        game.Write(address, old, value);
+        lastChange = (address, old, value, Type);
+        message.Text = $"Changed {now} to {Scanner.Format(value, Type)}. Check that the game shows it and keeps it.";
+        RefreshMatches();
+        UpdateButtons();
+    }
+
+    void UndoChange()
+    {
+        if (game == null || lastChange is not var (address, old, value, kind)) return;
+        game.Write(address, value, old);
+        lastChange = null;
+        message.Text = $"Changed back to {Scanner.Format(old, kind)}.";
+        RefreshMatches();
+        UpdateButtons();
     }
 
     void ShowValues(Dictionary<ValueEntry, (string Value, string Address)> results)

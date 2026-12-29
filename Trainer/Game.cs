@@ -7,10 +7,10 @@ namespace HzdTrainer;
 
 public class TrainerException(string message) : Exception(message);
 
-/// <summary>An attached game process, opened with read-only rights. This version has no write code.</summary>
+/// <summary>An attached game process. It is opened read-only; Write asks for write access only for that one change.</summary>
 public sealed class Game : IDisposable
 {
-    const uint VmRead = 0x0010, QueryInformation = 0x0400;
+    const uint VmOperation = 0x0008, VmRead = 0x0010, VmWrite = 0x0020, QueryInformation = 0x0400;
     const uint MemCommit = 0x1000, PageGuard = 0x100;
     const uint Writable = 0x04 | 0x08 | 0x40 | 0x80;
 
@@ -18,6 +18,8 @@ public sealed class Game : IDisposable
     [DllImport("kernel32")] static extern bool CloseHandle(nint handle);
     [DllImport("kernel32", SetLastError = true)]
     static extern unsafe bool ReadProcessMemory(nint process, nuint address, byte* buffer, nuint size, out nuint read);
+    [DllImport("kernel32", SetLastError = true)]
+    static extern unsafe bool WriteProcessMemory(nint process, nuint address, byte* buffer, nuint size, out nuint written);
     [DllImport("kernel32", SetLastError = true)]
     static extern nuint VirtualQueryEx(nint process, nuint address, out MemoryInfo info, nuint size);
 
@@ -72,6 +74,30 @@ public sealed class Game : IDisposable
     {
         fixed (byte* p = buffer)
             return ReadProcessMemory(handle, (nuint)address, p, (nuint)buffer.Length, out var got) && got == (nuint)buffer.Length;
+    }
+
+    /// <summary>Changes one 4-byte value, but only if it still holds the value the user was shown.</summary>
+    public unsafe void Write(ulong address, int expected, int value)
+    {
+        Span<byte> raw = stackalloc byte[4];
+        if (!TryRead(address, raw)) throw new TrainerException("That address can no longer be read. Scan again.");
+        if (BitConverter.ToInt32(raw) != expected) throw new TrainerException("The value changed in the meantime, so nothing was written. Try again.");
+        var writer = OpenProcess(VmOperation | VmWrite, false, process.Id);
+        if (writer == 0) throw new TrainerException($"Windows refused write access ({new Win32Exception().Message}).");
+        try
+        {
+            if (!WriteProcessMemory(writer, (nuint)address, (byte*)&value, 4, out var written) || written != 4)
+                throw new TrainerException($"The value could not be written ({new Win32Exception().Message}).");
+        }
+        finally { CloseHandle(writer); }
+        if (!TryRead(address, raw) || BitConverter.ToInt32(raw) != value) throw new TrainerException("The game changed the value back at once. This address is probably only a copy for display.");
+    }
+
+    public static bool IsRunning(string processName)
+    {
+        var found = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(processName));
+        foreach (var p in found) p.Dispose();
+        return found.Length > 0;
     }
 
     public ulong ReadPointer(ulong address)

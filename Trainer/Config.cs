@@ -27,10 +27,23 @@ public class Item
     [JsonPropertyName("category")] public string Category { get; set; } = "";
     [JsonPropertyName("game_path")] public string? GamePath { get; set; }
     [JsonPropertyName("id")] public string? Id { get; set; }
-    [JsonPropertyName("verified")] public bool Verified { get; set; }
+    /// <summary>Empty modification slots a new weapon or outfit starts with.</summary>
+    [JsonPropertyName("sockets")] public int Sockets { get; set; }
+    /// <summary>Default stats for a modification: stat name and rating.</summary>
+    [JsonPropertyName("stats")] public Dictionary<string, int> Stats { get; set; } = [];
+
+    [JsonIgnore] public bool CanAdd => Category is "weapon" or "outfit" or "modification" or "resource";
 }
 
-class ItemFile { [JsonPropertyName("items")] public List<Item> Items { get; set; } = []; }
+public class ItemFile
+{
+    public const int CurrentVersion = 2;
+    [JsonPropertyName("version")] public int Version { get; set; }
+    [JsonPropertyName("stats")] public Dictionary<string, Guid> Stats { get; set; } = [];
+    [JsonPropertyName("items")] public List<Item> Items { get; set; } = [];
+
+    public string StatName(Guid? id) => Stats.FirstOrDefault(s => s.Value == id).Key ?? "Unknown stat";
+}
 
 /// <summary>Loads the JSON files in the config folder, creating them on first run.</summary>
 public static class Config
@@ -50,16 +63,26 @@ public static class Config
         return c;
     }
 
-    public static List<Item> LoadItems(string folder)
+    public static ItemFile LoadItems(string folder)
     {
-        var items = Load<ItemFile>(folder, "items.json").Items;
-        foreach (var i in items)
+        var file = Load<ItemFile>(folder, "items.json");
+        if (file.Version < ItemFile.CurrentVersion)
+        {
+            // Lists from 0.2 and earlier had no IDs. Keep the old file and start from the new list.
+            var path = Path.Combine(folder, "items.json");
+            try { File.Move(path, Path.Combine(folder, $"items.old-{DateTime.Now:yyyyMMdd-HHmmss}.json")); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { throw new TrainerException($"items.json: {e.Message}"); }
+            file = Load<ItemFile>(folder, "items.json");
+        }
+        foreach (var i in file.Items)
         {
             if (i.Name == "") throw new TrainerException("items.json: every item needs a name.");
             if (!string.IsNullOrEmpty(i.Id) && !Guid.TryParse(i.Id, out _)) throw new TrainerException($"items.json, {i.Name}: '{i.Id}' is not a valid ID.");
-            i.Verified &= !string.IsNullOrEmpty(i.Id);
+            if (i.Sockets is < 0 or > 4) throw new TrainerException($"items.json, {i.Name}: sockets must be 0 to 4.");
+            foreach (var s in i.Stats)
+                if (!file.Stats.ContainsKey(s.Key)) throw new TrainerException($"items.json, {i.Name}: '{s.Key}' is not in the stats list.");
         }
-        return items;
+        return file;
     }
 
     /// <summary>Offsets are hex text such as "0x1A2B".</summary>
