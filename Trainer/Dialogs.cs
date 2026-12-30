@@ -51,27 +51,38 @@ static class Dialogs
         return Show(owner, form, body, ok) ? box.Text : null;
     }
 
-    public static List<(Guid Type, int Rating)>? Stats(IWin32Window owner, string title, Dictionary<string, Guid> types, List<(string Label, SaveStat Stat)> rows)
+    /// <summary>Edits the stats of one or more modifications. A row set to "(none)" is left out.</summary>
+    public static List<List<SaveStat>>? Stats(IWin32Window owner, string title, Dictionary<string, Guid> types, List<(string Label, List<SaveStat> Stats)> mods)
     {
+        const string none = "(none)", unknown = "Unknown stat";
         var (form, body, ok) = Create(title, 3);
         using var _ = form;
-        var edits = new List<(ComboBox Type, NumericUpDown Rating)>();
-        foreach (var (label, stat) in rows)
-        {
-            var type = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
-            type.Items.AddRange(types.Keys.ToArray<object>());
-            type.SelectedIndex = types.Values.ToList().IndexOf(stat.Type ?? Guid.Empty);
-            var rating = new NumericUpDown { Minimum = 1, Maximum = SaveFile.MaxRating, Value = Math.Clamp(stat.Rating, 1, SaveFile.MaxRating), Width = 70 };
-            body.Controls.Add(Label(label));
-            body.Controls.Add(type);
-            body.Controls.Add(rating);
-            edits.Add((type, rating));
-        }
-        var hint = Label("The game's own items go up to 101. Higher values are untested in the game.\nBonuses stop growing at 300 in total, or 200 for Spear damage.");
+        var edits = mods.Select(_ => new List<Func<SaveStat?>>()).ToList();
+        for (var m = 0; m < mods.Count; m++)
+            for (var n = 0; n < Math.Max(SaveFile.MaxStats, mods[m].Stats.Count); n++)
+            {
+                var stat = mods[m].Stats.ElementAtOrDefault(n);
+                var known = types.FirstOrDefault(t => t.Value == stat?.Type).Key;
+                var type = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 180 };
+                type.Items.AddRange([none, .. types.Keys]);
+                if (stat != null && known == null) type.Items.Add(unknown);
+                type.SelectedItem = stat == null ? none : known ?? unknown;
+                var rating = new NumericUpDown { Minimum = 1, Maximum = SaveFile.MaxRating, Value = Math.Clamp(stat?.Rating ?? 50, 1, SaveFile.MaxRating), Width = 70, Enabled = stat != null };
+                type.SelectedIndexChanged += (_, _) => rating.Enabled = (string)type.SelectedItem! != none;
+                body.Controls.Add(Label($"{mods[m].Label} {n + 1}"));
+                body.Controls.Add(type);
+                body.Controls.Add(rating);
+                edits[m].Add(() => (string)type.SelectedItem! switch
+                {
+                    none => null,
+                    unknown => new SaveStat(stat!.Type, (int)rating.Value),
+                    var name => new SaveStat(types[name], (int)rating.Value)
+                });
+            }
+        var hint = Label($"Choose a stat in an empty row to add it, or {none} to remove it.\nThe game's own items go up to 101. Higher values are untested in the game.\nBonuses stop growing at 300 in total, or 200 for Spear damage.");
         body.Controls.Add(hint);
         body.SetColumnSpan(hint, body.ColumnCount);
-        return Show(owner, form, body, ok)
-            ? edits.Select((e, n) => (e.Type.SelectedItem is string s ? types[s] : rows[n].Stat.Type ?? throw new TrainerException("Choose a type for every stat."), (int)e.Rating.Value)).ToList() : null;
+        return Show(owner, form, body, ok) ? edits.Select(e => e.Select(read => read()).OfType<SaveStat>().ToList()).ToList() : null;
     }
 
     public static (Item Item, int Count)? PickItem(IWin32Window owner, ItemFile items)

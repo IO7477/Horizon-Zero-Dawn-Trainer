@@ -5,7 +5,7 @@ using System.Text;
 namespace HzdTrainer;
 
 /// <summary>A stat on a modification, and where it sits in the save.</summary>
-public record SaveStat(Guid? Type, int Rating, int RatingAt, int TypeAt);
+public record SaveStat(Guid? Type, int Rating);
 
 /// <summary>One inventory entry. Offsets are only valid until the next edit.</summary>
 public class SaveItem
@@ -14,10 +14,10 @@ public class SaveItem
     public string Type = "", Path = "";
     public Guid? Id;
     public float Amount;
-    public int AmountAt, Start, End;
+    public int AmountAt, Start, End, StatsAt, StatsEnd;
     public bool Equipped, HoldsObjects;
     public List<SaveStat> Stats = [];
-    public List<(Guid? Id, List<SaveStat> Stats)> Sockets = [];
+    public List<(Guid? Id, List<SaveStat> Stats, int At, int End)> Sockets = [];
 }
 
 /// <summary>
@@ -28,7 +28,7 @@ public class SaveFile
 {
     const int HashAt = 0x380, LengthAt = 0x390, DataAt = 0x394;
     const byte InInventory = 7; // flags the game stores with the resource of every carried item
-    const int MaxStats = 3;
+    public const int MaxStats = 3;
 
     class StringTable { public int BlockCount, BlockSize, Used; public byte[] Data = []; public List<(uint Hash, int Offset)> Entries = []; }
     class ClassList { public (int, int) Name; public List<int> Ids = []; }
@@ -204,14 +204,17 @@ public class SaveFile
         var (amount, at, _) = n.Fields["Amount"];
         var item = new SaveItem { ObjectId = n.ObjectId, Type = n.Type, Path = path, Id = id, Amount = (float)amount!, AmountAt = at,
             Start = n.Start, End = n.End, HoldsObjects = n.HoldsObjects, Equipped = (int)n.Fields["EquipIndex"].Value! != -1 };
-        if (n.Fields.TryGetValue("Modifications", out var m)) item.Stats = Stats(m.Value);
+        if (n.Fields.TryGetValue("Modifications", out var m)) (item.Stats, item.StatsAt, item.StatsEnd) = (Stats(m.Value), m.At, m.End);
         foreach (var s in ((List<object?>)n.Fields["SocketedModifications"].Value!).Cast<Node>())
-            item.Sockets.Add(((((string, Guid?))s.Fields["ItemResource"].Value!).Item2, Stats(s.Fields["Modifications"].Value)));
+        {
+            var list = s.Fields["Modifications"];
+            item.Sockets.Add(((((string, Guid?))s.Fields["ItemResource"].Value!).Item2, Stats(list.Value), list.At, list.End));
+        }
         return item;
     }
 
     static List<SaveStat> Stats(object? list) => ((List<object?>)list!).Cast<Node>().Select(s =>
-        new SaveStat((s.Fields["Type"].Value as GameRef)?.Id, (int)s.Fields["Rating"].Value!, s.Fields["Rating"].At, s.Fields["Type"].At)).ToList();
+        new SaveStat((s.Fields["Type"].Value as GameRef)?.Id, (int)s.Fields["Rating"].Value!)).ToList();
 
     // ---- editing ----
 
@@ -222,16 +225,35 @@ public class SaveFile
         FindItems();
     }
 
-    /// <summary>Replaces one stat. Socket -1 means the item itself is the modification.</summary>
-    public void SetStat(int objectId, int socket, int index, Guid type, int rating)
+    /// <summary>Replaces all stats of one modification. Socket -1 means the item itself is the modification.</summary>
+    public void SetStats(int objectId, int socket, List<SaveStat> stats)
     {
-        CheckRating(rating);
-        SaveStat Stat() { var i = Item(objectId); return (socket < 0 ? i.Stats : i.Sockets[socket].Stats)[index]; }
-        var old = Stat();
-        if (old.Type != type) { Splice(old.TypeAt, VarSize(old.TypeAt), Var(GameObject(type))); FindItems(); }
-        var at = Stat().RatingAt;
-        Splice(at, VarSize(at), Var(rating));
+        var item = Item(objectId);
+        var type = socket < 0 ? item.Type : ElementType(item.Type, "SocketedModifications");
+        var record = new MemoryStream();
+        if ((socket < 0 ? item.Stats : item.Sockets[socket].Stats).Count == 0 || !WriteStats(record, type, stats)) throw new TrainerException("This item's stats cannot be changed.");
+        var (at, end) = socket < 0 ? (item.StatsAt, item.StatsEnd) : (item.Sockets[socket].At, item.Sockets[socket].End);
+        Splice(at, end - at, record.ToArray());
         FindItems();
+        item = Item(objectId);
+        if (!(socket < 0 ? item.Stats : item.Sockets[socket].Stats).SequenceEqual(stats)) throw new TrainerException("The stats could not be changed in this save.");
+    }
+
+    /// <summary>Writes a list of stats for a record of the given class. False when the save has no layout for it.</summary>
+    bool WriteStats(MemoryStream o, string owner, List<SaveStat> stats)
+    {
+        if (stats.Count is 0 or > MaxStats) throw new TrainerException($"A modification needs 1 to {MaxStats} stats.");
+        foreach (var s in stats) CheckRating(s.Rating);
+        var index = LayoutIndex(ElementType(owner, "Modifications"));
+        if (index < 0 || !layouts[index].Members.Select(m => Text(m.Name)).SequenceEqual(["Rating", "Type"])) return false;
+        o.Write(Var(stats.Count));
+        foreach (var s in stats)
+        {
+            o.Write(Var(index));
+            o.Write(Var(s.Rating));
+            o.Write(Var(s.Type is { } type ? GameObject(type) : 0));
+        }
+        return true;
     }
 
     /// <summary>
@@ -290,14 +312,7 @@ public class SaveFile
                 var element = item.Sockets == 0 ? "" : ElementType(type, "SocketedModifications");
                 for (var i = 0; i < item.Sockets; i++) Default(o, element, item);
             },
-            ["Modifications"] = o =>
-            {
-                o.Write(Var(stats.Count));
-                var element = ElementType(type, "Modifications");
-                var index = LayoutIndex(element);
-                if (index < 0 || !layouts[index].Members.Select(m => Text(m.Name)).SequenceEqual(["Rating", "Type"])) throw Missing(item);
-                foreach (var s in stats) { o.Write(Var(index)); o.Write(Var(s.Rating)); o.Write(Var(GameObject(s.Type))); }
-            },
+            ["Modifications"] = o => { if (!WriteStats(o, type, stats.Select(s => new SaveStat(s.Type, s.Rating)).ToList())) throw Missing(item); },
         };
         string[] zero = ["ObjectUUID", "IsSceneObject", "IsCurrent", "CurrentEquipSlot", "PermanentModifications", "QuestId", "HeavyAmmoAmount"];
 

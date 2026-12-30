@@ -9,7 +9,7 @@ save edit. Try it on a save you can spare first.
 ## What it does
 
 - Shows whether the game is running and attached.
-- **Save editor**: changes item amounts, changes stats on modifications you own, deletes items, and adds weapons, outfits,
+- **Save editor**: changes item amounts, changes, adds or removes stats on modifications you own (one to three each), deletes items, and adds weapons, outfits,
   modifications, ammo, potions, traps and resources. The lists can show everything, only the base game, or only the
   Frozen Wilds DLC.
 - **Find value**: finds a number you can see in the game, such as metal shards, narrows it down as it changes, and can

@@ -24,7 +24,7 @@ public partial class MainForm : Form
 
     public MainForm()
     {
-        Text = "HZD Remastered Trainer 0.4.1";
+        Text = "HZD Remastered Trainer 0.4.2";
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(900, 600);
         MinimumSize = new Size(760, 460);

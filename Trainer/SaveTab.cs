@@ -167,20 +167,18 @@ public partial class MainForm
     void EditStats()
     {
         if (Selected is not { } i) return;
-        var rows = i.Stats.Select((s, n) => (Socket: -1, Index: n, Stat: s))
-            .Concat(i.Sockets.SelectMany((s, k) => s.Stats.Select((t, n) => (Socket: k, Index: n, Stat: t)))).ToList();
-        var edited = Dialogs.Stats(this, NameOf(i), itemList.Stats, rows.Select(r => (r.Socket < 0 ? $"Stat {r.Index + 1}" : $"Slot {r.Socket + 1}, stat {r.Index + 1}", r.Stat)).ToList());
+        var mods = i.Sockets.Select((s, n) => (Socket: n, Label: $"Slot {n + 1}, stat", s.Stats)).Prepend((Socket: -1, Label: "Stat", i.Stats)).Where(m => m.Stats.Count > 0).ToList();
+        var edited = Dialogs.Stats(this, NameOf(i), itemList.Stats, mods.Select(m => (m.Label, m.Stats)).ToList());
         if (edited == null) return;
+        if (edited.Any(e => e.Count == 0)) throw new TrainerException("Every modification needs at least one stat.");
         var done = new List<string>();
-        for (var n = 0; n < rows.Count; n++)
+        for (var n = 0; n < mods.Count; n++)
         {
-            var (socket, index, old) = rows[n];
-            var (type, rating) = edited[n];
-            if (type == old.Type && rating == old.Rating) continue;
-            save!.SetStat(i.ObjectId, socket, index, type, rating);
-            done.Add($"{itemList.StatName(old.Type)} {old.Rating} to {itemList.StatName(type)} {rating}");
+            if (edited[n].SequenceEqual(mods[n].Stats)) continue;
+            save!.SetStats(i.ObjectId, mods[n].Socket, edited[n]);
+            done.Add($"{Describe(mods[n].Stats)} to {Describe(edited[n])}");
         }
-        if (done.Count > 0) Changed($"{NameOf(i)}: {string.Join(", ", done)}", i.ObjectId);
+        if (done.Count > 0) Changed($"{NameOf(i)}: {string.Join("; ", done)}", i.ObjectId);
     }
 
     void AddItem()

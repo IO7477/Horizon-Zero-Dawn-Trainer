@@ -38,3 +38,6 @@ equipment slot and modifications.
 
 Deleting an item removes its record from `Items` and lowers the count. Its object number stays in the class table, since
 every save seen so far numbers its objects without gaps. Whether the game accepts this is not confirmed yet.
+
+A modification holds a list of 1 to 3 stats, each a rating and a stat type. The same coil or weave ID appears with one,
+two or three stats in the game's own saves, so the number of stats is not tied to the item.
