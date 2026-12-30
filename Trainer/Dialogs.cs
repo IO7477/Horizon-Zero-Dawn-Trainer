@@ -67,6 +67,9 @@ static class Dialogs
             body.Controls.Add(rating);
             edits.Add((type, rating));
         }
+        var hint = Label("The game's own items go up to 101. Higher values are untested in the game.\nBonuses stop growing at 300 in total, or 200 for Spear damage.");
+        body.Controls.Add(hint);
+        body.SetColumnSpan(hint, body.ColumnCount);
         return Show(owner, form, body, ok)
             ? edits.Select((e, n) => (e.Type.SelectedItem is string s ? types[s] : rows[n].Stat.Type ?? throw new TrainerException("Choose a type for every stat."), (int)e.Rating.Value)).ToList() : null;
     }

@@ -346,11 +346,11 @@ public class SaveFile
         }
     }
 
-    public const int MaxRating = 101; // the highest rating found in the game's own items
+    public const int MaxRating = 300; // where the game's own stat curves go flat; its own items go up to 101
 
     static void CheckRating(int rating)
     {
-        if (rating is < 1 or > MaxRating) throw new TrainerException($"A stat must be between 1 and {MaxRating}, the highest value the game itself uses.");
+        if (rating is < 1 or > MaxRating) throw new TrainerException($"A stat must be between 1 and {MaxRating}. The game's bonuses stop growing there.");
     }
 
     SaveItem Item(int objectId) => Items.FirstOrDefault(i => i.ObjectId == objectId) ?? throw new TrainerException("That item is no longer in the save.");

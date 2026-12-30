@@ -37,7 +37,8 @@ If Steam reports a cloud conflict, keep the local files.
 
 ## Limits
 
-- Stats go up to 101, the highest value found in the game's own items.
+- Stats go up to 300. The game's own items stop at 101, and whether it accepts more is not confirmed yet. Its bonuses
+  stop growing at 300 points in total (200 for Spear damage), so stacking beyond that adds nothing.
 - The game may lower amounts above its own carry limits. Going over the inventory capacity is untested.
 - An item can only be added if the save already holds one of the same kind, for example any modification.
 - Equipped items cannot be deleted. Unequip or swap them in the game first. A few other items are refused because
